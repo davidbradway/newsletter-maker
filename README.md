@@ -1,12 +1,45 @@
 # Newsletter Photo Maker
 
-A small desktop app for inserting selected photos into a Word newsletter. It
-supports JPEG, PNG, BMP, GIF, TIFF, HEIC, and HEIF photos. HEIC/HEIF images are
+A small app for inserting selected photos into a Word newsletter. It supports
+JPEG, PNG, BMP, GIF, TIFF, HEIC, and HEIF photos. HEIC/HEIF images are
 converted for compatibility with Word.
 
 The app places up to eight photos on each gallery page in two columns and four
 rows. An optional `.docx` template is kept intact, with the photo gallery
-appended after its existing content.
+appended after its existing content. By default, photos are shrunk to 2000
+pixels on their longest edge, which keeps the document small while staying
+sharp in print; turn this off in the app to keep full resolution.
+
+It comes in two versions that share the same document code
+(`newsletter_maker/document.py`):
+
+- **Web app**: <https://davidbradway.github.io/newsletter-maker/>. Runs entirely
+  in the browser using [Pyodide](https://pyodide.org) (Python compiled to
+  WebAssembly), so photos are never uploaded anywhere.
+- **Desktop app**: a Tkinter window, runnable from Python or as a portable
+  Windows executable.
+
+## Web app
+
+The site is built and deployed to GitHub Pages by
+`.github/workflows/pages.yml` on every push to `main`. One-time setup: in the
+repository's **Settings → Pages**, set **Source** to **GitHub Actions**.
+
+To build and try it locally:
+
+```bash
+python web/build_site.py            # writes _site/
+python -m http.server -d _site 8000 # then open http://localhost:8000
+```
+
+`build_site.py` copies `web/` and `newsletter_maker/document.py` into the site
+and downloads the `python-docx` wheel. By default the page loads Pyodide from
+the jsDelivr CDN. To self-host it instead (about 16 MB), download and extract a
+Pyodide release matching `PYODIDE_VERSION` in `build_site.py` and pass
+`--pyodide-dir path/to/pyodide`.
+
+The first visit downloads about 20 MB (Python, Pillow, lxml and the HEIC
+decoder); browsers cache it, so later visits start quickly.
 
 ## Run from Python
 
@@ -21,7 +54,12 @@ Alternatively, run `python -m newsletter_maker` after installation.
 
 ## Build a portable Windows executable
 
-Install the optional packaging dependency and build a single-file executable:
+GitHub Actions builds `NewsletterMaker.exe` with
+`.github/workflows/windows-exe.yml`. Run it by hand from the **Actions** tab
+(the exe is attached to the run as an artifact), or push a version tag such as
+`v1.1.0` to attach the exe to a GitHub release.
+
+To build it yourself, install the optional packaging dependency and build a single-file executable:
 
 ```powershell
 python -m pip install ".[portable]"

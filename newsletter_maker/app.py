@@ -9,7 +9,7 @@ from docx.image.exceptions import UnrecognizedImageError
 from docx.opc.exceptions import PackageNotFoundError
 from PIL import UnidentifiedImageError
 
-from .document import create_newsletter
+from .document import DEFAULT_MAX_DIMENSION, create_newsletter
 
 
 PHOTO_FILETYPES = [
@@ -22,9 +22,10 @@ class NewsletterMakerApp:
     def __init__(self, root):
         self.root = root
         self.root.title("Newsletter Photo Maker")
-        self.root.minsize(540, 430)
+        self.root.minsize(540, 460)
         self.photo_paths = []
         self.template_path = tk.StringVar()
+        self.downscale = tk.BooleanVar(value=True)
         self.status = tk.StringVar(value="Select photos to begin.")
         self._build_ui()
 
@@ -85,6 +86,13 @@ class NewsletterMakerApp:
             text="Clear",
             command=lambda: self.template_path.set(""),
         ).pack(side="left", padx=(8, 0))
+
+        ttk.Checkbutton(
+            main,
+            text=f"Shrink photos to {DEFAULT_MAX_DIMENSION} pixels on the longest edge "
+            "(keeps the document small)",
+            variable=self.downscale,
+        ).pack(anchor="w", pady=(0, 12))
 
         footer = ttk.Frame(main)
         footer.pack(fill="x")
@@ -151,6 +159,7 @@ class NewsletterMakerApp:
                 self.photo_paths,
                 output_path,
                 self.template_path.get() or None,
+                max_dimension=DEFAULT_MAX_DIMENSION if self.downscale.get() else None,
             )
         except (
             OSError,
