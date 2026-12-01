@@ -42,3 +42,4 @@ Desktop.ini
 
 # Office lock files and local sample outputs
 ~$*.docx
+_site/
