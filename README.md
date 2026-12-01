@@ -1,5 +1,11 @@
 # Newsletter Photo Maker
 
+[![Tests](https://github.com/davidbradway/newsletter-maker/actions/workflows/tests.yml/badge.svg)](https://github.com/davidbradway/newsletter-maker/actions/workflows/tests.yml)
+
+- **Use it in your browser:** <https://davidbradway.github.io/newsletter-maker/>
+- **Download for Windows:** [NewsletterMaker.exe](https://github.com/davidbradway/newsletter-maker/releases/latest/download/NewsletterMaker.exe)
+  (latest release; no Python needed)
+
 A small app for inserting selected photos into a Word newsletter. It supports
 JPEG, PNG, BMP, GIF, TIFF, HEIC, and HEIF photos. HEIC/HEIF images are
 converted for compatibility with Word.
