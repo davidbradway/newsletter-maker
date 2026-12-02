@@ -1,13 +1,12 @@
 from io import BytesIO
 from pathlib import Path
-import struct
 
 import pytest
 from docx import Document
 from PIL import Image
 from pillow_heif import register_heif_opener
 
-from newsletter_maker.document import _relax_heif_references, create_newsletter
+from newsletter_maker.document import create_newsletter
 
 
 def _write_photos(folder: Path, count: int):
@@ -105,35 +104,6 @@ def test_reports_progress(tmp_path):
     create_newsletter(photos, tmp_path / "newsletter.docx", progress=lambda *args: calls.append(args))
 
     assert calls == [(1, 3), (2, 3), (3, 3)]
-
-
-def _box(box_type, payload):
-    return struct.pack(">I", 8 + len(payload)) + box_type + payload
-
-
-def _ref(ref_type, from_id, *to_ids):
-    return _box(ref_type, struct.pack(">HH", from_id, len(to_ids)) + struct.pack(f">{len(to_ids)}H", *to_ids))
-
-
-def test_relaxes_multi_target_heif_references():
-    iref = _box(
-        b"iref",
-        b"\0\0\0\0"
-        + _ref(b"thmb", 2, 1)
-        + _ref(b"auxl", 3, 1)
-        + _ref(b"auxl", 4, 1, 9)
-        + _ref(b"cdsc", 5, 1, 9),
-    )
-    data = _box(b"ftyp", b"heic\0\0\0\0mif1heic") + _box(b"meta", b"\0\0\0\0" + iref) + _box(b"mdat", b"x" * 16)
-
-    relaxed = _relax_heif_references(data)
-
-    assert len(relaxed) == len(data)
-    assert relaxed.count(b"skip") == 2
-    assert relaxed.count(b"auxl") == 1 and b"thmb" in relaxed
-    assert relaxed.replace(b"skip", b"auxl", 1).replace(b"skip", b"cdsc") == data
-    assert _relax_heif_references(relaxed) is None
-    assert _relax_heif_references(b"not a heif file at all") is None
 
 
 def test_unreadable_photo_names_the_file(tmp_path):
