@@ -47,6 +47,12 @@ Pyodide release matching `PYODIDE_VERSION` in `build_site.py` and pass
 The first visit downloads about 20 MB (Python, Pillow, lxml and the HEIC
 decoder); browsers cache it, so later visits start quickly.
 
+HEIC/HEIF photos are decoded in the browser with
+[libheif-js](https://github.com/catdad-experiments/libheif-js) (loaded from
+jsDelivr, about 2 MB, only when HEIC photos are added; see `LIBHEIF_URL` in
+`build_site.py`). Pyodide's own `pillow-heif` bundles libheif 1.17, which cannot
+read photos from recent iPhones.
+
 ## Run from Python
 
 Install Python 3.10 or newer, then from this folder:

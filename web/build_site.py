@@ -22,6 +22,9 @@ REPO = Path(__file__).resolve().parent.parent
 WEB = REPO / "web"
 PYODIDE_VERSION = "0.29.5"
 PYODIDE_CDN = f"https://cdn.jsdelivr.net/pyodide/v{PYODIDE_VERSION}/full/"
+# HEIC/HEIF decoder used in the browser. Pyodide's pillow-heif bundles libheif
+# 1.17, which cannot read photos from recent iPhones.
+LIBHEIF_URL = "https://cdn.jsdelivr.net/npm/libheif-js@1.23.5/libheif-wasm/libheif-bundle.mjs"
 # Pure-Python wheels that are not part of the Pyodide distribution.
 EXTRA_WHEELS = ["python-docx==1.2.0"]
 # Pyodide packages the worker loads (keep in sync with PACKAGES in worker.js).
@@ -90,7 +93,7 @@ def build(out, pyodide_dir=None):
     else:
         pyodide_base = PYODIDE_CDN
 
-    config = {"pyodideBase": pyodide_base, "wheels": wheels}
+    config = {"pyodideBase": pyodide_base, "wheels": wheels, "libheifUrl": LIBHEIF_URL}
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     print(f"Built site in {out}")
     return out

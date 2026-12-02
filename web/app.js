@@ -311,6 +311,10 @@ async function startWorker() {
         setStatus(state.photos.length ? "Ready." : "Ready. Choose photos to begin.");
         updateControls();
         break;
+      case "converting":
+        setProgress(data.done, data.total);
+        setStatus(`Converting HEIC photo ${data.done + 1} of ${data.total}…`);
+        break;
       case "progress":
         setProgress(data.done, data.total);
         setStatus(`Prepared ${data.done} of ${plural(data.total, "photo")}…`);

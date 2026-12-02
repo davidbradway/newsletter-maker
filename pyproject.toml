@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "newsletter-maker"
-version = "1.1.1"
+version = "1.1.2"
 description = "A desktop and web app for adding photos to Word newsletter documents"
 readme = "README.md"
 license = { text = "MIT" }

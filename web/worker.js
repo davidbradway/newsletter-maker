@@ -3,8 +3,12 @@
 
 const PACKAGES = ["micropip", "lxml", "pillow", "pillow-heif", "typing-extensions"];
 
+const HEIF_PATTERN = /\.(heic|heif)$/i;
+
 let pyodide = null;
 let createNewsletter = null;
+let libheifUrl = null;
+let libheifPromise = null;
 
 function post(message, transfer) {
   self.postMessage(message, transfer || []);
@@ -22,6 +26,7 @@ function errorText(error) {
 }
 
 async function init(config) {
+  libheifUrl = config.libheifUrl ? new URL(config.libheifUrl, self.location).href : null;
   post({ type: "status", text: "Loading Python…" });
   const base = new URL(config.pyodideBase, self.location).href;
   const { loadPyodide } = await import(base + "pyodide.mjs");
@@ -45,6 +50,84 @@ async function init(config) {
   post({ type: "ready" });
 }
 
+// ---- HEIC/HEIF ----------------------------------------------------------------
+// Pyodide's pillow-heif bundles libheif 1.17, which rejects or hangs on photos
+// from recent iPhones (they add HDR gain maps and multi-target auxiliary
+// images). Decode those with a current libheif build instead and hand Python
+// a JPEG. Orientation is applied by libheif, so no EXIF is needed.
+
+function isHeif(photo) {
+  if (HEIF_PATTERN.test(photo.name)) return true;
+  const head = new Uint8Array(photo.data, 0, Math.min(12, photo.data.byteLength));
+  const text = String.fromCharCode(...head);
+  return text.slice(4, 8) === "ftyp" && /^(heic|heix|heim|heis|hevc|hevx|mif1|msf1)$/.test(text.slice(8, 12));
+}
+
+function loadLibheif() {
+  if (!libheifPromise) {
+    libheifPromise = import(libheifUrl)
+      .then((module) => module.default())
+      .catch((error) => {
+        libheifPromise = null;
+        throw error;
+      });
+  }
+  return libheifPromise;
+}
+
+async function heifToJpeg(libheif, data, maxDimension) {
+  const images = new libheif.HeifDecoder().decode(new Uint8Array(data));
+  try {
+    if (!images.length) throw new Error("no image found in file");
+    const image = images[0]; // the primary image
+    const width = image.get_width();
+    const height = image.get_height();
+    const pixels = new ImageData(width, height);
+    await new Promise((resolve, reject) =>
+      image.display(pixels, (result) => (result ? resolve() : reject(new Error("could not decode")))),
+    );
+    const scale = maxDimension ? Math.min(1, maxDimension / Math.max(width, height)) : 1;
+    const outWidth = Math.max(1, Math.round(width * scale));
+    const outHeight = Math.max(1, Math.round(height * scale));
+    const bitmap = await createImageBitmap(pixels, {
+      resizeWidth: outWidth,
+      resizeHeight: outHeight,
+      resizeQuality: "high",
+    });
+    const canvas = new OffscreenCanvas(outWidth, outHeight);
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#fff"; // flatten any transparency onto white, like the Python code
+    context.fillRect(0, 0, outWidth, outHeight);
+    context.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const blob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.95 });
+    return await blob.arrayBuffer();
+  } finally {
+    for (const image of images) image.free?.();
+  }
+}
+
+async function convertHeifPhotos(id, photos, maxDimension) {
+  const heif = photos.filter(isHeif);
+  if (!heif.length || !libheifUrl) return;
+  let libheif;
+  try {
+    libheif = await loadLibheif();
+  } catch (error) {
+    // Fall back to Python's decoder, which handles older HEIC files.
+    console.warn("Could not load libheif; using Pyodide's HEIC decoder.", error);
+    return;
+  }
+  for (const [index, photo] of heif.entries()) {
+    post({ type: "converting", id, done: index, total: heif.length });
+    try {
+      photo.data = await heifToJpeg(libheif, photo.data, maxDimension);
+    } catch (error) {
+      throw new Error(`Could not read photo ${photo.name}: ${error.message || error}`);
+    }
+  }
+}
+
 function safeName(name) {
   // Keep the original name (it appears in error messages); only strip path separators.
   return name.replace(/[\/\0]/g, "_").slice(-120) || "photo";
@@ -63,6 +146,7 @@ function removeTree(path) {
 }
 
 async function build({ id, photos, template, maxDimension }) {
+  await convertHeifPhotos(id, photos, maxDimension);
   const work = "/work";
   removeTree(work);
   pyodide.FS.mkdirTree(work + "/in");
