@@ -1,6 +1,8 @@
 """Build a Word document containing a two-column photo gallery."""
 
+import io
 from pathlib import Path
+import struct
 import tempfile
 
 from docx import Document
@@ -35,8 +37,73 @@ def _has_template_content(document):
     return False
 
 
+def _iter_boxes(data, start, end):
+    """Yield (type, box_start, payload_start, box_end) for ISO-BMFF boxes."""
+    position = start
+    while position + 8 <= end:
+        size, box_type = struct.unpack_from(">I4s", data, position)
+        header = 8
+        if size == 1:
+            if position + 16 > end:
+                return
+            size = struct.unpack_from(">Q", data, position + 8)[0]
+            header = 16
+        elif size == 0:
+            size = end - position
+        if size < header or position + size > end:
+            return
+        yield box_type, position, position + header, position + size
+        position += size
+
+
+def _relax_heif_references(data):
+    """Return a copy of HEIF ``data`` that older libheif versions can decode.
+
+    Recent iPhones store auxiliary images (depth maps, mattes) and metadata
+    that each refer to both the photo and its HDR gain map. libheif before
+    1.18, which is what Pyodide ships, accepts only one reference there and
+    rejects the whole file ("Too many auxiliary image references"). Renaming
+    those references to an unknown type, without changing any sizes or
+    offsets, makes libheif skip them and decode the main photo as normal.
+
+    Returns ``None`` if ``data`` is not HEIF or nothing needed changing.
+    """
+    if data[4:8] != b"ftyp":
+        return None
+    patched = bytearray(data)
+    changed = False
+    for box_type, _, payload, end in _iter_boxes(patched, 0, len(patched)):
+        if box_type != b"meta":
+            continue
+        # "meta" is a full box: skip its version and flags.
+        for child_type, _, child_payload, child_end in _iter_boxes(patched, payload + 4, end):
+            if child_type != b"iref":
+                continue
+            id_size = 2 if patched[child_payload] == 0 else 4
+            for ref_type, ref_start, ref_payload, ref_end in _iter_boxes(
+                patched, child_payload + 4, child_end
+            ):
+                count_at = ref_payload + id_size
+                if ref_type not in (b"auxl", b"cdsc") or count_at + 2 > ref_end:
+                    continue
+                if struct.unpack_from(">H", patched, count_at)[0] > 1:
+                    patched[ref_start + 4 : ref_start + 8] = b"skip"
+                    changed = True
+    return bytes(patched) if changed else None
+
+
+def _open_image(source):
+    try:
+        return Image.open(source)
+    except UnidentifiedImageError:
+        relaxed = _relax_heif_references(Path(source).read_bytes())
+        if relaxed is None:
+            raise
+        return Image.open(io.BytesIO(relaxed))
+
+
 def _prepare_photo(source, destination, max_dimension=DEFAULT_MAX_DIMENSION):
-    with Image.open(source) as image:
+    with _open_image(source) as image:
         if max_dimension and image.format == "JPEG":
             # Let the JPEG decoder skip detail we will discard, saving memory.
             image.draft("RGB", (max_dimension, max_dimension))
