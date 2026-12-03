@@ -5,8 +5,8 @@ Usage:
     python web/build_site.py --out public
     python web/build_site.py --pyodide-dir path/to/pyodide   # self-host Pyodide
 
-The site reuses newsletter_maker/document.py, so the web and desktop versions
-build documents with the same code. Serve the output folder over HTTP to try
+The site reuses newsletter_maker/photos.py and document.py, so the web and
+desktop versions convert photos and build documents with the same code. Serve the output folder over HTTP to try
 it locally, e.g. ``python -m http.server -d _site 8000``.
 """
 
@@ -37,6 +37,8 @@ PYODIDE_CORE_FILES = [
     "pyodide-lock.json",
 ]
 STATIC_FILES = ["index.html", "style.css", "app.js", "worker.js"]
+# Python modules shared with the desktop app (loaded by worker.js).
+PYTHON_MODULES = ["photos.py", "document.py"]
 
 
 def _download_wheels(destination):
@@ -82,7 +84,8 @@ def build(out, pyodide_dir=None):
     for name in STATIC_FILES:
         shutil.copy2(WEB / name, out / name)
     (out / "py").mkdir()
-    shutil.copy2(REPO / "newsletter_maker" / "document.py", out / "py" / "document.py")
+    for name in PYTHON_MODULES:
+        shutil.copy2(REPO / "newsletter_maker" / name, out / "py" / name)
     (out / ".nojekyll").write_text("")
 
     wheels = _download_wheels(out / "wheels")
@@ -93,7 +96,12 @@ def build(out, pyodide_dir=None):
     else:
         pyodide_base = PYODIDE_CDN
 
-    config = {"pyodideBase": pyodide_base, "wheels": wheels, "libheifUrl": LIBHEIF_URL}
+    config = {
+        "pyodideBase": pyodide_base,
+        "wheels": wheels,
+        "libheifUrl": LIBHEIF_URL,
+        "modules": PYTHON_MODULES,
+    }
     (out / "config.json").write_text(json.dumps(config, indent=2) + "\n")
     print(f"Built site in {out}")
     return out

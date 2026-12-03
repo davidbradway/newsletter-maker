@@ -1,5 +1,5 @@
 // Runs Pyodide (Python compiled to WebAssembly) off the main thread and calls
-// the same newsletter_maker/document.py that the desktop app uses.
+// the same newsletter_maker/photos.py and document.py that the desktop app uses.
 
 const PACKAGES = ["micropip", "lxml", "pillow", "pillow-heif", "typing-extensions"];
 
@@ -7,6 +7,7 @@ const HEIF_PATTERN = /\.(heic|heif)$/i;
 
 let pyodide = null;
 let createNewsletter = null;
+let convertPhotos = null;
 let libheifUrl = null;
 let libheifPromise = null;
 
@@ -38,15 +39,16 @@ async function init(config) {
   const wheels = config.wheels.map((name) => new URL("wheels/" + name, self.location).href);
   await micropip.install(wheels);
 
-  const source = await fetch(new URL("py/document.py", self.location)).then((response) => {
-    if (!response.ok) throw new Error("Could not load document.py: HTTP " + response.status);
-    return response.text();
-  });
   pyodide.FS.mkdirTree("/app/newsletter_maker");
   pyodide.FS.writeFile("/app/newsletter_maker/__init__.py", "");
-  pyodide.FS.writeFile("/app/newsletter_maker/document.py", source);
+  for (const name of config.modules || ["photos.py", "document.py"]) {
+    const response = await fetch(new URL("py/" + name, self.location));
+    if (!response.ok) throw new Error(`Could not load ${name}: HTTP ${response.status}`);
+    pyodide.FS.writeFile("/app/newsletter_maker/" + name, await response.text());
+  }
   pyodide.runPython("import sys; sys.path.insert(0, '/app')");
   createNewsletter = pyodide.pyimport("newsletter_maker.document").create_newsletter;
+  convertPhotos = pyodide.pyimport("newsletter_maker.photos").convert_photos;
   post({ type: "ready" });
 }
 
@@ -145,14 +147,15 @@ function removeTree(path) {
   FS.rmdir(path);
 }
 
-async function build({ id, photos, template, maxDimension }) {
+// Copy the photos into Pyodide's file system, run ``task(paths, work, pyProgress)``,
+// and always clean up afterwards.
+async function withPhotoFiles({ id, photos, maxDimension }, task) {
   await convertHeifPhotos(id, photos, maxDimension);
   const work = "/work";
   removeTree(work);
   pyodide.FS.mkdirTree(work + "/in");
-  let paths;
   try {
-    paths = photos.map((photo, index) => {
+    const paths = photos.map((photo, index) => {
       // One folder per photo so identical names from different folders don't collide.
       const folder = `${work}/in/${String(index).padStart(4, "0")}`;
       pyodide.FS.mkdirTree(folder);
@@ -160,34 +163,61 @@ async function build({ id, photos, template, maxDimension }) {
       pyodide.FS.writeFile(path, new Uint8Array(photo.data));
       return path;
     });
-    let templatePath = null;
-    if (template) {
-      templatePath = work + "/template.docx";
-      pyodide.FS.writeFile(templatePath, new Uint8Array(template.data));
-    }
-
-    const outputPath = work + "/newsletter.docx";
     const pyPaths = pyodide.toPy(paths);
     try {
-      createNewsletter.callKwargs(pyPaths, outputPath, {
-        template_path: templatePath,
-        max_dimension: maxDimension,
-        progress: (done, total) => post({ type: "progress", id, done, total }),
-      });
+      return task(pyPaths, work, (done, total) => post({ type: "progress", id, done, total }));
     } finally {
       pyPaths.destroy();
     }
-    const bytes = pyodide.FS.readFile(outputPath);
-    post({ type: "done", id, data: bytes.buffer }, [bytes.buffer]);
   } finally {
     removeTree(work);
   }
+}
+
+async function build(job) {
+  const bytes = await withPhotoFiles(job, (paths, work, progress) => {
+    let templatePath = null;
+    if (job.template) {
+      templatePath = work + "/template.docx";
+      pyodide.FS.writeFile(templatePath, new Uint8Array(job.template.data));
+    }
+    const outputPath = work + "/newsletter.docx";
+    createNewsletter.callKwargs(paths, outputPath, {
+      template_path: templatePath,
+      max_dimension: job.maxDimension,
+      progress,
+    });
+    return pyodide.FS.readFile(outputPath);
+  });
+  post({ type: "done", id: job.id, data: bytes.buffer }, [bytes.buffer]);
+}
+
+async function convert(job) {
+  const files = await withPhotoFiles(job, (paths, work, progress) => {
+    const written = convertPhotos.callKwargs(paths, work + "/out", {
+      max_dimension: job.maxDimension,
+      progress,
+    });
+    try {
+      const files = [];
+      for (const path of written) {
+        const fullPath = String(path); // str() of the Python Path
+        path.destroy?.();
+        files.push({ name: fullPath.split("/").pop(), data: pyodide.FS.readFile(fullPath).buffer });
+      }
+      return files;
+    } finally {
+      written.destroy();
+    }
+  });
+  post({ type: "done", id: job.id, data: files }, files.map((file) => file.data));
 }
 
 self.onmessage = async ({ data }) => {
   try {
     if (data.type === "init") await init(data.config);
     else if (data.type === "build") await build(data);
+    else if (data.type === "convert") await convert(data);
   } catch (error) {
     post({ type: "error", id: data.id, phase: data.type, text: errorText(error) });
   }
