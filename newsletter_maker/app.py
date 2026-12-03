@@ -105,7 +105,7 @@ class NewsletterMakerApp:
         photo_controls.pack(fill="x")
         ttk.Button(
             photo_controls,
-            text="Select photosâ€¦",
+            text="Select photos…",
             command=self._select_photos,
         ).pack(side="left")
         ttk.Button(
