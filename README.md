@@ -6,18 +6,26 @@
 - **Download for Windows:** [NewsletterMaker.exe](https://github.com/davidbradway/newsletter-maker/releases/latest/download/NewsletterMaker.exe)
   (latest release; no Python needed)
 
-A small app for inserting selected photos into a Word newsletter. It supports
-JPEG, PNG, BMP, GIF, TIFF, HEIC, and HEIF photos. HEIC/HEIF images are
-converted for compatibility with Word.
+A small app for preparing photos for a newsletter. It supports JPEG, PNG, BMP,
+GIF, TIFF, HEIC, and HEIF photos, and does two things:
 
-The app places up to eight photos on each gallery page in two columns and four
-rows. An optional `.docx` template is kept intact, with the photo gallery
-appended after its existing content. By default, photos are shrunk to 2000
-pixels on their longest edge, which keeps the document small while staying
-sharp in print; turn this off in the app to keep full resolution.
+- **Save photos as JPEG**: writes a JPEG copy of each selected photo to your
+  Downloads folder, named after the original (`IMG_1234.HEIC` becomes
+  `IMG_1234.jpg`). Existing files are never overwritten; a clash gets a
+  numbered name such as `IMG_1234 (2).jpg`. Handy for turning iPhone HEIC
+  photos into something every program can open.
+- **Create Word document** (optional): places up to eight photos on each
+  gallery page in two columns and four rows. An optional `.docx` template is
+  kept intact, with the photo gallery appended after its existing content.
 
-It comes in two versions that share the same document code
-(`newsletter_maker/document.py`):
+By default, photos are shrunk to 2000 pixels on their longest edge, which keeps
+files small while staying sharp in print; turn this off in the app to keep full
+resolution. Photos are rotated upright and transparency is flattened onto
+white. Metadata such as the camera and GPS location is not copied.
+
+It comes in two versions that share the same Python code
+(`newsletter_maker/photos.py` for photos, `newsletter_maker/document.py` for
+Word):
 
 - **Web app**: <https://davidbradway.github.io/newsletter-maker/>. Runs entirely
   in the browser using [Pyodide](https://pyodide.org) (Python compiled to
@@ -38,14 +46,16 @@ python web/build_site.py            # writes _site/
 python -m http.server -d _site 8000 # then open http://localhost:8000
 ```
 
-`build_site.py` copies `web/` and `newsletter_maker/document.py` into the site
+`build_site.py` copies `web/`, `newsletter_maker/photos.py` and `document.py` into the site
 and downloads the `python-docx` wheel. By default the page loads Pyodide from
 the jsDelivr CDN. To self-host it instead (about 16 MB), download and extract a
 Pyodide release matching `PYODIDE_VERSION` in `build_site.py` and pass
 `--pyodide-dir path/to/pyodide`.
 
 The first visit downloads about 20 MB (Python, Pillow, lxml and the HEIC
-decoder); browsers cache it, so later visits start quickly.
+decoder); browsers cache it, so later visits start quickly. When saving
+several JPEGs, the browser downloads each one separately and may ask once
+whether to allow multiple downloads.
 
 HEIC/HEIF photos are decoded in the browser with
 [libheif-js](https://github.com/catdad-experiments/libheif-js) (loaded from

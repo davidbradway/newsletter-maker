@@ -9,21 +9,13 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Emu, Inches, Pt
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
-from PIL import Image, ImageOps, UnidentifiedImageError
 
-try:
-    from pillow_heif import register_heif_opener
-except ImportError:  # pragma: no cover - HEIC support is optional
-    register_heif_opener = None
+from .photos import DEFAULT_MAX_DIMENSION, check_photos, enable_heif, prepare_photo
 
 
 PHOTOS_PER_PAGE = 8
 ROWS_PER_PAGE = 4
 COLUMNS = 2
-# Longest edge, in pixels, of each photo stored in the document. At eight photos
-# per page this is still well over 300 dpi when printed, while keeping the
-# document a fraction of the size of full-resolution phone photos.
-DEFAULT_MAX_DIMENSION = 2000
 
 
 def _has_template_content(document):
@@ -33,27 +25,6 @@ def _has_template_content(document):
         if paragraph.text.strip() or paragraph._p.xpath(".//w:drawing | .//w:pict"):
             return True
     return False
-
-
-def _prepare_photo(source, destination, max_dimension=DEFAULT_MAX_DIMENSION):
-    with Image.open(source) as image:
-        if max_dimension and image.format == "JPEG":
-            # Let the JPEG decoder skip detail we will discard, saving memory.
-            image.draft("RGB", (max_dimension, max_dimension))
-        image = ImageOps.exif_transpose(image)
-        if max_dimension:
-            image.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
-        if image.mode in ("RGBA", "LA") or "transparency" in image.info:
-            foreground = image.convert("RGBA")
-            background = Image.new("RGB", foreground.size, "white")
-            background.paste(foreground, mask=foreground.getchannel("A"))
-            image = background
-        else:
-            image = image.convert("RGB")
-
-        width, height = image.size
-        image.save(destination, format="JPEG", quality=92, optimize=True)
-    return width, height
 
 
 def _remove_table_borders(table):
@@ -121,12 +92,7 @@ def create_newsletter(
     pixels; pass ``None`` to keep full resolution. ``progress``, if given, is
     called as ``progress(done, total)`` after each photo is prepared.
     """
-    photos = [Path(path) for path in photo_paths]
-    if not photos:
-        raise ValueError("Select at least one photo.")
-    for photo in photos:
-        if not photo.is_file():
-            raise FileNotFoundError(f"Photo not found: {photo}")
+    photos = check_photos(photo_paths)
 
     output = Path(output_path)
     if output.suffix.lower() != ".docx":
@@ -144,8 +110,7 @@ def create_newsletter(
         document = Document()
         needs_page_break = False
 
-    if register_heif_opener is not None:
-        register_heif_opener()
+    enable_heif()
     section = document.sections[-1]
     available_width = section.page_width - section.left_margin - section.right_margin
     available_height = section.page_height - section.top_margin - section.bottom_margin
@@ -159,14 +124,7 @@ def create_newsletter(
         prepared_photos = []
         for index, source in enumerate(photos):
             prepared_path = Path(temporary_directory) / f"photo_{index:04d}.jpg"
-            try:
-                dimensions = _prepare_photo(source, prepared_path, max_dimension)
-            except UnidentifiedImageError as error:
-                raise ValueError(
-                    f"Could not read photo {source.name}: it is not a supported image file."
-                ) from error
-            except (OSError, ValueError) as error:
-                raise ValueError(f"Could not read photo {source.name}: {error}") from error
+            dimensions = prepare_photo(source, prepared_path, max_dimension)
             prepared_photos.append((prepared_path, dimensions))
             if progress is not None:
                 progress(index + 1, len(photos))

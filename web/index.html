@@ -4,15 +4,16 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Newsletter Photo Maker</title>
-  <meta name="description" content="Insert photos into a Word newsletter, two columns and up to eight photos per page. Runs entirely in your browser.">
+  <meta name="description" content="Convert photos (including iPhone HEIC) to JPEG, or insert them into a Word newsletter, two columns and up to eight photos per page. Runs entirely in your browser.">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main>
     <header>
       <h1>Newsletter Photo Maker</h1>
-      <p class="lede">Create a Word gallery with two columns and up to eight photos per page.
-        Your photos stay on your computer: everything runs in this browser tab.</p>
+      <p class="lede">Save photos as JPEG files, or create a Word gallery with two columns and up
+        to eight photos per page. Your photos stay on your computer: everything runs in this
+        browser tab.</p>
     </header>
 
     <section aria-labelledby="photos-heading">
@@ -32,9 +33,26 @@
       </div>
     </section>
 
-    <section aria-labelledby="template-heading">
-      <h2 id="template-heading">Word template <span class="muted">(optional)</span></h2>
-      <p class="muted">The gallery is added after the template's existing content.</p>
+    <section aria-labelledby="options-heading">
+      <h2 id="options-heading">Options</h2>
+      <label class="check">
+        <input type="checkbox" id="downscale" checked>
+        Shrink photos to 2000 pixels on the longest edge (keeps files small; still sharp when printed)
+      </label>
+    </section>
+
+    <section aria-labelledby="jpeg-heading">
+      <h2 id="jpeg-heading">Save as JPEG</h2>
+      <p class="muted">Downloads a JPEG copy of each photo. HEIC/HEIF photos are converted.
+        Your browser may ask once to allow downloading several files.</p>
+      <div class="row">
+        <button type="button" id="convert" class="primary" disabled>Save photos as JPEG</button>
+      </div>
+    </section>
+
+    <section aria-labelledby="word-heading">
+      <h2 id="word-heading">Word document <span class="muted">(optional)</span></h2>
+      <p class="muted">Template: the gallery is added after its existing content.</p>
       <div class="row">
         <label class="button secondary" for="template-input">Choose .docx…</label>
         <input id="template-input" type="file" class="visually-hidden"
@@ -42,18 +60,13 @@
         <span id="template-name" class="muted">No template</span>
         <button type="button" id="clear-template" class="secondary" hidden>Remove</button>
       </div>
-    </section>
-
-    <section aria-labelledby="options-heading">
-      <h2 id="options-heading">Options</h2>
-      <label class="check">
-        <input type="checkbox" id="downscale" checked>
-        Shrink photos to 2000 pixels on the longest edge (keeps the document small; still sharp when printed)
-      </label>
       <label class="field">
         File name
         <input type="text" id="file-name" value="newsletter_with_photos.docx" spellcheck="false">
       </label>
+      <div class="row">
+        <button type="button" id="create" class="primary" disabled>Create Word document</button>
+      </div>
     </section>
 
     <footer class="actions">
@@ -61,7 +74,6 @@
         <p id="status" role="status" aria-live="polite">Loading…</p>
         <progress id="progress" hidden></progress>
       </div>
-      <button type="button" id="create" class="primary" disabled>Create Word document</button>
     </footer>
 
     <p class="fine-print muted">

@@ -1,5 +1,6 @@
 // Page logic: manages the photo list and template, and asks the worker
-// (which runs the Python document builder) to create the Word file.
+// (which runs the shared Python code) to convert photos to JPEG or to create
+// the Word file.
 
 const MAX_DIMENSION = 2000;
 const PHOTO_PATTERN = /\.(jpe?g|png|bmp|gif|tiff?|heic|heif)$/i;
@@ -19,6 +20,7 @@ const els = {
   status: $("status"),
   progress: $("progress"),
   create: $("create"),
+  convert: $("convert"),
 };
 
 const state = {
@@ -26,6 +28,7 @@ const state = {
   template: null,
   ready: false,
   busy: false,
+  finishing: "", // status shown once every photo is prepared
 };
 
 let worker = null;
@@ -59,6 +62,7 @@ function updateControls() {
   els.photoCount.textContent = count ? plural(count, "photo") + " selected" : "None selected";
   els.clearPhotos.disabled = !count || state.busy;
   els.create.disabled = !state.ready || state.busy || !count;
+  els.convert.disabled = els.create.disabled;
   els.templateName.textContent = state.template ? state.template.name : "No template";
   els.clearTemplate.hidden = !state.template;
 }
@@ -218,10 +222,10 @@ function outputName() {
   return name;
 }
 
-function download(bytes, name) {
-  const blob = new Blob([bytes], {
-    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  });
+const DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+function download(bytes, name, type = DOCX_TYPE) {
+  const blob = new Blob([bytes], { type });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
@@ -240,39 +244,32 @@ function formatSize(bytes) {
 
 const pendingJobs = new Map();
 
-async function createDocument() {
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Send the photos (and any extra fields) to the worker as a ``type`` job, then
+// hand the result to ``onResult``. ``failure`` prefixes any error message.
+async function runJob(type, extra, failure, onResult) {
   if (!state.photos.length || !state.ready || state.busy) return;
   state.busy = true;
   updateControls();
   setStatus("Reading photos…");
   setProgress(0, state.photos.length);
-
-  const name = outputName();
   try {
     const photos = await Promise.all(
       state.photos.map(async ({ file }) => ({ name: file.name, data: await file.arrayBuffer() })),
     );
-    const template = state.template
-      ? { name: state.template.name, data: await state.template.arrayBuffer() }
-      : null;
     const id = nextJobId++;
     const result = new Promise((resolve, reject) => pendingJobs.set(id, { resolve, reject }));
+    const transfer = photos.map((photo) => photo.data);
+    if (extra.template) transfer.push(extra.template.data);
     worker.postMessage(
-      {
-        type: "build",
-        id,
-        photos,
-        template,
-        maxDimension: els.downscale.checked ? MAX_DIMENSION : null,
-      },
-      [...photos.map((photo) => photo.data), ...(template ? [template.data] : [])],
+      { type, id, photos, maxDimension: els.downscale.checked ? MAX_DIMENSION : null, ...extra },
+      transfer,
     );
     setStatus("Preparing photos…");
-    const bytes = await result;
-    download(bytes, name);
-    setStatus(`Created ${name} (${formatSize(bytes.byteLength)}). Check your downloads.`);
+    await onResult(await result);
   } catch (error) {
-    setStatus(`Could not create the document: ${error.message || error}`, { error: true });
+    setStatus(`${failure}: ${error.message || error}`, { error: true });
   } finally {
     state.busy = false;
     setProgress(null);
@@ -280,7 +277,36 @@ async function createDocument() {
   }
 }
 
+async function createDocument() {
+  const name = outputName();
+  const template = state.template
+    ? { name: state.template.name, data: await state.template.arrayBuffer() }
+    : null;
+  state.finishing = "Writing the Word document…";
+  await runJob("build", { template }, "Could not create the document", (bytes) => {
+    download(bytes, name);
+    setStatus(`Created ${name} (${formatSize(bytes.byteLength)}). Check your downloads.`);
+  });
+}
+
+async function convertPhotos() {
+  state.finishing = "Saving JPEG files…";
+  await runJob("convert", {}, "Could not convert the photos", async (files) => {
+    let total = 0;
+    for (const [index, file] of files.entries()) {
+      // Browsers drop downloads that start too close together.
+      if (index) await pause(250);
+      download(file.data, file.name, "image/jpeg");
+      total += file.data.byteLength;
+    }
+    setStatus(
+      `Saved ${plural(files.length, "JPEG file")} (${formatSize(total)}). Check your downloads.`,
+    );
+  });
+}
+
 els.create.addEventListener("click", createDocument);
+els.convert.addEventListener("click", convertPhotos);
 
 // ---- Worker -----------------------------------------------------------------
 
@@ -318,7 +344,7 @@ async function startWorker() {
       case "progress":
         setProgress(data.done, data.total);
         setStatus(`Prepared ${data.done} of ${plural(data.total, "photo")}…`);
-        if (data.done === data.total) setStatus("Writing the Word document…");
+        if (data.done === data.total) setStatus(state.finishing);
         break;
       case "done":
         pendingJobs.get(data.id)?.resolve(data.data);
